@@ -1,0 +1,8 @@
+services:
+  - type: web
+    name: low-pass
+    runtime: node
+    plan: free
+    buildCommand: npm ci --include=dev && npm run build:online
+    startCommand: npm start
+    healthCheckPath: /

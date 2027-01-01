@@ -1,0 +1,35 @@
+{
+  "name": "low-pass",
+  "version": "1.0.0",
+  "description": "",
+  "scripts": {
+    "dev": "vite --host",
+    "check": "tsc",
+    "build:web": "tsc && vite build --mode web",
+    "build:crazygames": "tsc && vite build --mode crazygames",
+    "build:poki": "tsc && vite build --mode poki",
+    "build:page": "tsc && vite build --mode page",
+    "build:lan": "tsc && vite build --mode lan",
+    "lan": "npm run build:lan && node server/server.mjs lan",
+    "build:online": "tsc && vite build --mode online",
+    "start": "node server/server.mjs online"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "three": "^0.170.0",
+    "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "@types/three": "^0.170.0",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.6",
+    "vite-plugin-singlefile": "^2.3.4"
+  },
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20.19"
+  }
+}

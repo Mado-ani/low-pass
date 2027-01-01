@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Low Pass</title>
+<meta name="claude:search" content="Low Pass is a browser arcade flying game with a low-poly 3D fighter jet. The player races down a red-rock river canyon, passes glowing gates and bridges against a countdown, and flies under 30 metres to build a score multiplier. Points unlock four jets. It works with keyboard, mouse or touch and has synthesised engine sound. Two players can race each other live with missiles. Also described as a canyon run or jet flight game.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@500;700;800&display=swap">
+</head>
+<body data-mode="menu">
+<canvas id="view" aria-label="Game view"></canvas>
+<p id="wait">Carving the canyon…</p>
+
+<section id="hud" aria-label="Flight display">
+  <div class="tl">
+    <b id="score">0</b>
+    <div class="multi"><strong id="mult">×1</strong><i class="track"><i id="multbar"></i></i></div>
+  </div>
+  <div class="tc"><b id="time">20.0</b><small id="timeunit">seconds</small></div>
+  <button id="pause" type="button" aria-label="Pause"><i></i><i></i></button>
+  <div id="altitude"><i class="tube"><i id="altbar"></i></i><p><b id="alt">0</b> m</p></div>
+  <div class="bc">
+    <p><b id="speed">0</b> km/h <span id="mach">Mach 0</span></p>
+    <label><i class="track"><i id="fuel"></i></i>Afterburner</label>
+  </div>
+  <div id="say" role="status"><span id="saytext"></span> <b id="saypts"></b></div>
+  <p id="warn" hidden>Missile incoming</p>
+  <div id="rival" hidden><i></i><span id="rivaldist"></span></div>
+  <div id="mark" hidden><i></i><span id="markdist"></span></div>
+</section>
+<div id="stick" hidden><i></i></div>
+<button id="fire" type="button" hidden>1 missile</button>
+<div class="pad"><button id="brake" type="button">Brake</button><button id="burn" type="button">Burn</button></div>
+
+<section id="menu" class="panel">
+  <h1>Low Pass</h1>
+  <p class="lead">Fly the canyon. The lower you go, the more it pays.</p>
+  <div class="pick">
+    <button id="prev" type="button" aria-label="Previous jet"><svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8"/></svg></button>
+    <h2><span id="jetname">Swift</span><small id="jetrole">All-rounder</small></h2>
+    <button id="next" type="button" aria-label="Next jet"><svg viewBox="0 0 24 24"><path d="m9 4 8 8-8 8"/></svg></button>
+  </div>
+  <div class="stats">
+    <span>Speed</span><i class="track"><i id="sSpeed"></i></i>
+    <span>Turn</span><i class="track"><i id="sTurn"></i></i>
+    <span>Burner</span><i class="track"><i id="sBurn"></i></i>
+  </div>
+  <div id="paints" role="group" aria-label="Paint"></div>
+  <button id="fly" class="go" type="button">Fly</button>
+  <button id="friend" class="alt" type="button">Race a friend</button>
+  <p class="purse"><span>Points <b id="bank">0</b></span><span>Best <b id="best">0</b></span></p>
+  <p class="opts"><button type="button" class="invert">Up climbs</button><button type="button" class="mute">Sound on</button></p>
+  <p class="keys desk">Steer with the mouse, WASD or arrows. Space or click for afterburner, Shift to brake, P to pause.</p>
+  <p class="keys hand">Drag anywhere to steer. Hold Burn for afterburner, Brake for tight turns.</p>
+</section>
+
+<section id="lobby" class="panel mid">
+  <h2 id="ltitle">Race a friend</h2>
+  <p id="ltally"></p>
+  <dl><div><dt>You</dt><dd id="lyou">Connecting</dd></div><div><dt>Rival</dt><dd id="lrival">Not here yet</dd></div></dl>
+  <p id="lhelp"></p>
+  <button id="invite" class="go" type="button" hidden>Send race link</button>
+  <button id="ready" class="go" type="button" disabled>Ready</button>
+  <p class="opts"><button id="lleave" type="button">Hangar</button></p>
+</section>
+
+<section id="paused" class="panel mid">
+  <h2>Paused</h2>
+  <button id="resume" class="go" type="button">Resume</button>
+  <p class="opts"><button id="restart" type="button">Restart</button><button id="quit" type="button">Hangar</button></p>
+  <p class="opts"><button type="button" class="invert">Up climbs</button><button type="button" class="mute">Sound on</button></p>
+</section>
+
+<section id="over" class="panel mid">
+  <p id="how">Out of time</p>
+  <h2 id="final">0</h2>
+  <p id="record">Best 0</p>
+  <dl><div><dt>Gates</dt><dd id="ogates">0</dd></div><div><dt>Distance</dt><dd id="odist">0 km</dd></div><div><dt>Top speed</dt><dd id="otop">Mach 0</dd></div></dl>
+  <div id="goal"><i class="track"><i id="goalbar"></i></i><span id="goaltext"></span></div>
+  <button id="again" class="go" type="button">Fly again</button>
+  <button id="revive" class="alt" type="button">Keep flying</button>
+  <button id="double" class="alt" type="button" hidden>Watch an ad for double points</button>
+  <p class="opts"><button id="hangar" type="button">Hangar</button></p>
+</section>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>
