@@ -60,6 +60,7 @@ The portal builds have not been run inside either portal's test tool yet. Do tha
 | `src/fx.ts` | Particles, wingtip vapour, Mach cone |
 | `src/input.ts` | Keyboard, mouse aim, touch stick |
 | `src/duel.ts` | Two-player race: pairing, rival jet, missiles |
+| `src/instruments.ts` | Rear-view mirror and map |
 | `src/link.ts` | The two ways to connect players |
 | `src/portal.ts` | CrazyGames and Poki adapters |
 

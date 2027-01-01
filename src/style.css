@@ -64,7 +64,14 @@ svg { width: 30px; fill: none; stroke: currentColor; stroke-width: 3; display: b
 #rival { left: 0; top: 0; }
 #rival i { position: absolute; width: 0; height: 0; margin: -6px -9px; border: 9px solid transparent; border-top: 12px solid var(--hot); border-bottom: 0; }
 #rival span { position: absolute; bottom: 10px; width: 170px; margin-left: -85px; text-align: center; font-weight: 700; }
+#rival.tailing i { display: none; }
+#rival.tailing span { bottom: auto; top: 3px; }
 #rival.lock i { width: 46px; height: 46px; margin: 0 -26px; border: 3px solid var(--hot); border-radius: 50%; }
+#map { left: var(--l); top: 40%; width: 96px; height: 132px; border: 2px solid #10292e; border-radius: 8px; opacity: .92; }
+#mirror { display: none; left: 50%; top: calc(var(--t) + 78px); width: min(58vw, 340px); aspect-ratio: 3.6; transform: translateX(-50%); border: 3px solid #10292e; border-radius: 6px; box-shadow: 0 0 0 1px #ffffff80; }
+.duel #mirror { display: block; }
+#tail { position: absolute; margin: -19px -8px; border: 8px solid transparent; border-top: 11px solid var(--hot); border-bottom: 0; }
+.duel #say { top: 27%; }
 #warn { left: 50%; top: 36%; transform: translateX(-50%); background: var(--hot); color: #2b0c04; font-size: 22px; font-weight: 800; padding: 2px 14px; border-radius: 5px; text-shadow: none; white-space: nowrap; }
 #fire { display: none; position: fixed; right: var(--r); bottom: var(--b); min-width: 112px; height: 56px; padding: 0 16px; border-radius: 28px; background: #0e3138d0; font-weight: 700; font-size: 18px; touch-action: none; }
 .duel[data-mode=play] #fire { display: block; }
@@ -138,6 +145,10 @@ small { font-size: 15px; }
   .go { min-height: 46px; font-size: 22px; } .tl > b { font-size: 32px; } .multi strong { font-size: 26px; } .tc b { font-size: 38px; }
   #final { font-size: 48px; } dl { margin: 6px 0; } .panel.mid { padding: 12px 18px; width: min(460px, 90vw); }
   .touch[data-mode=play] .pad { bottom: calc(var(--b) + 6px); }
-  .touch.duel #fire { bottom: calc(var(--b) + 112px); }
+  .touch.duel #fire { right: calc(var(--r) + 190px); bottom: calc(var(--b) + 6px); }
+  #map { top: calc(var(--t) + 78px); width: 84px; height: 110px; }
+  #mirror { top: var(--t); width: 220px; }
+  .duel .tc { left: calc(50% - 165px); }
+  .duel #say { top: 27%; }
 }
 @media (prefers-reduced-motion: reduce) { .multi .pop { animation: none; } }

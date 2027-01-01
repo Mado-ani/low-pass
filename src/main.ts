@@ -4,6 +4,7 @@ import { Sound } from './audio';
 import { addLights, Course, FIRST, GAP, LABEL } from './course';
 import { Duel, RACE } from './duel';
 import { MachCone, Particles, Trail } from './fx';
+import { ChartMap, Mirror } from './instruments';
 import { Input } from './input';
 import { JetModel, JETS, LIVERIES } from './jets';
 import { linkKind, raceCode, raceLink, setRaceCode } from './link';
@@ -43,6 +44,8 @@ scene.add(jet);
 const sparks = new Particles(scene);
 const trails = [new Trail(scene), new Trail(scene)];
 const cone = new MachCone(jet);
+const mirror = new Mirror($('mirror'));
+const chart = new ChartMap($<HTMLCanvasElement>('map'));
 const sound = new Sound();
 sound.muted = save.mute;
 let portal: Portal;
@@ -54,6 +57,7 @@ function resize() {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   sparks.scale(innerHeight * ratio);
+  mirror.measure(ratio);
 }
 addEventListener('resize', resize);
 resize();
@@ -280,7 +284,7 @@ function say(text: string, pts: number) { put('saytext', text); put('saypts', pt
 const spot = new THREE.Vector3();
 function rivalHud(d: Duel | null) {
   const e = $('rival'), b = $('fire');
-  e.hidden = !d?.flying; b.hidden = !d;
+  e.hidden = !d?.flying; b.hidden = !d; $('tail').hidden = true;
   if (!d) return;
   const lock = d.ammo > 0 && d.locked(pos, fwd);
   b.classList.toggle('lock', lock);
@@ -289,9 +293,17 @@ function rivalHud(d: Duel | null) {
   if (!d.flying) return;
   spot.copy(d.model.position); spot.y += 7; spot.project(camera);
   const behind = spot.z > 1;
+  const tail = behind ? mirror.find(d.model.position) : null;
+  if (tail) {
+    $('tail').hidden = false;
+    $('tail').style.left = tail[0] * 100 + '%';
+    $('tail').style.top = clamp(tail[1], 0.3, 1) * 100 + '%';
+  }
   const edge = Math.max(0.3, 1 - 190 / innerWidth);
   const x = behind ? (spot.x > 0 ? -edge : edge) : clamp(spot.x, -edge, edge), y = behind ? -0.3 : clamp(spot.y, -0.45, 0.65);
-  e.style.transform = `translate(${((x + 1) / 2) * innerWidth}px, ${((1 - y) / 2) * innerHeight}px)`;
+  e.classList.toggle('tailing', !!tail);
+  e.style.transform = tail ? `translate(${$('mirror').offsetLeft}px, ${$('mirror').offsetTop + $('mirror').offsetHeight}px)`
+    : `translate(${((x + 1) / 2) * innerWidth}px, ${((1 - y) / 2) * innerHeight}px)`;
   e.classList.toggle('lock', lock);
   const gap = Math.round(d.rivalAt + pos.z);
   put('rivaldist', `Rival ${fmt(Math.abs(gap))} m ${gap > 0 ? 'ahead' : 'behind'}`);
@@ -467,6 +479,7 @@ async function duelStart() {
       fill();
       document.body.classList.add('duel');
       show('play');
+      mirror.measure(ratio);
     },
     incoming() { say(`Missile! Get below ${RACE.dodgeBelow} m`, 0); alarm = 0; },
     struck() { sound.crash(); view.shake = 1.3; f.v *= 0.45; f.kick = -90; f.fuel = 0; run.low = 0; say('You were hit', 0); },
@@ -629,12 +642,26 @@ function draw(dt: number) {
     if (duel) { const clear = duel.model.position.distanceTo(camera.position) > 17; duel.model.children.forEach((c) => { c.visible = clear; }); }
     if (!debug.blind) world.update(pos, f.yaw, dt, 2);
     course.update(-pos.z, clock);
+    if (mode === 'play' || mode === 'dead') {
+      if (racing()) mirror.aim(pos, view.yaw);
+      const r = duel?.flying ? duel.model : null;
+      chart.draw({ x: pos.x, z: pos.z, yaw: view.yaw }, r && { x: r.position.x, z: r.position.z, yaw: r.rotation.y }, course.stops, course.next, racing() ? FINISH : 0);
+    }
     if (mode === 'play') hud();
   }
   if (debug.blind) return;
   const loud = mode === 'play' && !document.hidden;
   sound.flight(loud, f.v, f.heat, smooth(40, 5, f.agl));
+  const back = racing() && (mode === 'play' || mode === 'dead');
+  if (back) {
+    // The mirror sees everything except the jet it is mounted on.
+    const seen = jet.visible, parts = duel!.model.children, near = parts.map((c) => c.visible);
+    jet.visible = false; parts.forEach((c) => { c.visible = true; });
+    mirror.capture(renderer, scene, world);
+    jet.visible = seen; parts.forEach((c, i) => { c.visible = near[i]; });
+  }
   renderer.render(scene, camera);
+  if (back) mirror.show(renderer);
 }
 function frame(now: number) {
   requestAnimationFrame(frame);

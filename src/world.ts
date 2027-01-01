@@ -170,15 +170,17 @@ export class World {
   private water: THREE.Mesh;
   private sky: THREE.Mesh;
   private time = { value: 0 };
+  private fogNear = { value: 420 };
+  private fogFar = { value: VIEW - 60 };
 
   constructor(private scene: THREE.Scene) {
     scene.fog = new THREE.Fog(HAZE, 420, VIEW - 60);
-    const common = { uTime: this.time, uSun: { value: SUN }, uHaze: { value: HAZE } };
+    const common = { uNear: this.fogNear, uFar: this.fogFar, uTime: this.time, uSun: { value: SUN }, uHaze: { value: HAZE } };
 
     this.sky = new THREE.Mesh(
       new THREE.SphereGeometry(3000, 32, 20),
       new THREE.ShaderMaterial({
-        side: THREE.BackSide, depthWrite: false, uniforms: common,
+        side: THREE.DoubleSide, depthWrite: false, uniforms: common,
         vertexShader: `varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }`,
         fragmentShader: `varying vec3 d; uniform vec3 uSun, uHaze; uniform float uTime;
           float h(vec2 p){ return fract(sin(dot(p, vec2(12.9,78.2)))*43758.5); }
@@ -205,7 +207,7 @@ export class World {
       new THREE.ShaderMaterial({
         uniforms: common,
         vertexShader: `varying vec3 w; void main(){ vec4 p = modelMatrix*vec4(position,1.); w = p.xyz; gl_Position = projectionMatrix*viewMatrix*p; }`,
-        fragmentShader: `varying vec3 w; uniform vec3 uSun, uHaze; uniform float uTime;
+        fragmentShader: `varying vec3 w; uniform vec3 uSun, uHaze; uniform float uTime, uNear, uFar;
           void main(){
             vec3 v = w - cameraPosition; float dist = length(v); v /= dist;
             vec2 p = w.xz*.11; float t = uTime*1.4, k = 1./(1.+dist*.004);
@@ -217,13 +219,20 @@ export class World {
             vec3 sky = mix(vec3(.75,.42,.22), vec3(.16,.42,.5), smoothstep(.0,.55,r.y));
             vec3 c = mix(vec3(.01,.16,.17), sky, f);
             c += vec3(1.,.8,.5)*pow(max(dot(r,uSun),0.), 90.)*1.3;
-            c = mix(c, uHaze, smoothstep(420., ${VIEW - 60}., dist));
+            c = mix(c, uHaze, smoothstep(uNear, uFar, dist));
             gl_FragColor = vec4(c,1.);
             #include <colorspace_fragment>
           }`,
       }));
     this.water.frustumCulled = false;
     scene.add(this.sky, this.water);
+  }
+
+  /** Where the haze starts and closes in. No arguments: the normal view. */
+  haze(near = 420, far = VIEW - 60) {
+    const f = this.scene.fog as THREE.Fog;
+    f.near = this.fogNear.value = near;
+    f.far = this.fogFar.value = far;
   }
 
   /** Stream chunks around a point. budget = how many to build in this call. */
