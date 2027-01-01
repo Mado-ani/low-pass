@@ -6,7 +6,7 @@ import { Duel, RACE } from './duel';
 import { MachCone, Particles, Trail } from './fx';
 import { Input } from './input';
 import { JetModel, JETS, LIVERIES } from './jets';
-import { linkKind, raceCode, raceLink } from './link';
+import { linkKind, raceCode, raceLink, setRaceCode } from './link';
 import { connectPortal, type Portal } from './portal';
 import { clamp, groundAt, lerp, pathX, pathYaw, smooth, surfaceAt, World } from './world';
 
@@ -435,16 +435,18 @@ function lobby(title: string) {
 function waiting() {
   const d = duel;
   if (!d) return;
-  const on = !!d.link, r = d.rival;
-  put('lyou', !on ? 'Connecting' : d.state.ready ? 'Ready' : 'Here');
+  const on = !!d.link?.up(), r = on ? d.rival : null;
+  put('lyou', !on ? 'Connecting…' : d.state.ready ? 'Ready' : 'Here');
   put('lrival', r ? (r.s.ready ? 'Ready' : r.s.racing ? 'Finishing a race' : 'Here') : 'Not here yet');
   put('ltally', d.wins[0] + d.wins[1] ? `You ${d.wins[0]}, rival ${d.wins[1]}` : '');
   $<HTMLButtonElement>('ready').disabled = !r || d.state.ready;
   put('ready', d.state.ready ? 'Waiting for your rival' : r ? 'Ready' : 'Waiting for a second player');
-  $('invite').hidden = linkKind !== 'online' || !!r || !on;
+  const alone = linkKind === 'online' && !r;
+  $('invite').hidden = $('joinrow').hidden = !alone; $('codeline').hidden = linkKind !== 'online';
+  put('code', raceCode());
   put('lhelp', d.crowded ? 'Two players are already here. You are next if one leaves.'
     : r ? `First through the white ring wins. Hit gates for speed. Missiles need the rival in front of you; drop below ${RACE.dodgeBelow} m to shake one off.`
-    : linkKind === 'online' ? 'Send your friend the link. It opens in any phone browser, with no app or account.'
+    : linkKind === 'online' ? 'Send your friend the link, or have them open this site and enter your race code.'
     : linkKind === 'lan' ? 'On the other phone, join the same Wi-Fi, open this same address and tap Race a friend.'
     : 'Invite your friend from the Share menu of this page. They open it signed in to Claude and tap Race a friend.');
 }
@@ -474,11 +476,12 @@ async function duelStart() {
   }, [own, save.paint[own]]);
   lobby('Race a friend');
   try { await d.open(); if (duel !== d) d.close(); else waiting(); }
-  catch {
+  catch (e) {
     if (duel !== d) return;
+    $('joinrow').hidden = linkKind !== 'online';
     put('lyou', 'Not connected');
     $('invite').hidden = true;
-    put('lhelp', linkKind === 'online' ? 'The race server is not answering. Wait a minute, then go back to the hangar and try again.'
+    put('lhelp', (e as Error).message === 'full' ? 'That race is full. Enter another code.' : linkKind === 'online' ? 'The race server is not answering. Wait a minute, then go back to the hangar and try again.'
       : linkKind === 'lan' ? 'The game on the computer is not answering. Check that it is still running.'
       : 'This view cannot connect players. Open the page in Claude while signed in, as its owner or an invited guest.');
   }
@@ -541,6 +544,16 @@ on('fly', () => void begin()); on('again', () => void again()); on('restart', ()
 on('revive', () => void revive()); on('pause', pause); on('resume', resume);
 on('hangar', menu); on('quit', () => { if (!racing()) cashIn(); menu(); });
 on('friend', () => void duelStart()); on('lleave', menu);
+/** Move to another race, from a typed code or a link opened in this same tab. */
+function switchRace() { if (racing()) return; leave(); void duelStart(); }
+$('joinrow').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const box = $<HTMLInputElement>('joincode'), code = box.value.trim().toLowerCase();
+  if (!/^[a-z0-9]{5,12}$/.test(code)) { box.focus(); return; }
+  box.value = ''; box.blur();
+  setRaceCode(code); switchRace();
+});
+if (linkKind === 'online') addEventListener('hashchange', () => { if (raceCode()) switchRace(); });
 on('invite', async () => {
   const url = raceLink();
   if (navigator.share) { try { await navigator.share({ title: 'Low Pass', text: 'Race me in Low Pass', url }); return; } catch (e) { if ((e as Error).name === 'AbortError') return; } }

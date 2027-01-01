@@ -27,19 +27,20 @@ const server = createServer(async (req, res) => {
 
 const wss = new WebSocketServer({ server, path: '/link', maxPayload: 4096 });
 const last = new Map(); // socket -> { id, s }
-let count = 0;
-const mates = (ws) => [...wss.clients].filter((c) => c !== ws && c.race === ws.race && c.readyState === 1);
+const mates = (ws) => [...wss.clients].filter((c) => c !== ws && !c.replaced && c.race === ws.race && c.readyState === 1);
 const tell = (from, msg) => { for (const c of mates(from)) c.send(msg); };
 wss.on('connection', (ws, req) => {
-  const race = new URL(req.url, 'http://x').searchParams.get('race') ?? '';
+  const query = new URL(req.url, 'http://x').searchParams;
+  const race = query.get('race') ?? '', id = query.get('id') ?? '';
   ws.on('error', () => ws.terminate());
-  if (!/^[a-z0-9]{0,12}$/.test(race) || (online && !race)) return ws.close(1008, 'bad race');
-  ws.race = race;
+  if (!/^[a-z0-9]{0,12}$/.test(race) || !/^[a-z0-9]{4,12}$/.test(id) || (online && !race)) return ws.close(1008, 'bad race');
+  ws.race = race; ws.player = id;
+  // The same phone coming back replaces its old connection.
+  for (const c of mates(ws)) if (c.player === id) { c.replaced = true; last.delete(c); c.terminate(); }
   if (wss.clients.size > MAX_PLAYERS || mates(ws).length >= MAX_PER_RACE) return ws.close(1013, 'full');
   ws.live = true;
   ws.on('pong', () => { ws.live = true; });
   let sent = 0, second = 0;
-  const id = 'p' + ++count;
   ws.send(JSON.stringify({ me: id }));
   for (const c of mates(ws)) if (last.has(c)) ws.send(JSON.stringify(last.get(c)));
   ws.on('message', (data) => {
@@ -51,7 +52,7 @@ wss.on('connection', (ws, req) => {
     if (s) last.set(ws, { id, s }); else last.delete(ws);
     tell(ws, JSON.stringify({ id, s }));
   });
-  ws.on('close', () => { last.delete(ws); tell(ws, JSON.stringify({ id, s: null })); });
+  ws.on('close', () => { last.delete(ws); if (!ws.replaced) tell(ws, JSON.stringify({ id, s: null })); });
 });
 // Drop phones that vanished without saying goodbye.
 setInterval(() => {

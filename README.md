@@ -29,7 +29,7 @@ If a phone cannot connect, allow Node through the computer's firewall for privat
 - Start command: `npm start`
 
 `render.yaml` holds these settings for Render. Open the site, tap Race a friend, then Send race
-link. Each link is its own private race for two. The host must run a single instance, because
+link. Each link is its own race for two, and its five-digit code can be typed in instead. The host must run a single instance, because
 races live in its memory.
 
 Portal builds hide the button.

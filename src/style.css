@@ -51,6 +51,13 @@ svg { width: 30px; fill: none; stroke: currentColor; stroke-width: 3; display: b
 .mid { left: 50%; top: 50%; width: min(380px, calc(100vw - 32px)); max-height: calc(100% - 24px); overflow-y: auto; transform: translate(-50%, -50%); border-radius: 12px; text-align: center; }
 #paused h2 { font-size: 44px; line-height: 1; margin-bottom: 16px; }
 #lobby h2 { font-size: 40px; line-height: 1; }
+#codeline { font-size: 20px; margin-bottom: 6px; }
+#code { font-size: 38px; line-height: 1; color: var(--sig); margin-left: 6px; vertical-align: -4px; -webkit-user-select: text; user-select: text; }
+#joinrow { display: flex; gap: 8px; margin-bottom: 8px; }
+#joinrow input { flex: 1; height: 50px; padding: 0 14px; border: 2px solid #ffffff59; border-radius: 6px; background: #0a252b; color: inherit; font: 700 20px 'Saira Condensed', 'Arial Narrow', Arial, sans-serif; -webkit-user-select: text; user-select: text; }
+#joinrow input:focus { outline: none; border-color: var(--sig); }
+#joinrow input::placeholder { color: #c4d4d0; font-weight: 500; }
+#joinrow button { min-width: 84px; border-radius: 6px; background: #ffffff38; font-weight: 700; font-size: 20px; }
 #invite { margin-bottom: 8px; overflow-wrap: anywhere; }
 #lhelp { margin-bottom: 14px; text-wrap: balance; }
 .duel #restart { display: none; }

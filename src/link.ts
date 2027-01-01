@@ -16,18 +16,16 @@ export interface PlayerState {
   look: [number, number]; // jet and paint
 }
 export interface Other { id: string; s: PlayerState; at: number }
-export interface Link { me: string; send(s: PlayerState | null): void; others(): Other[]; alive(): boolean }
+export interface Link { me: string; send(s: PlayerState | null): void; others(): Other[]; alive(): boolean; up(): boolean; close(): void }
 
 export const linkKind: 'room' | 'lan' | 'online' | null =
   import.meta.env.MODE === 'page' ? 'room' : import.meta.env.MODE === 'lan' ? 'lan' : import.meta.env.MODE === 'online' ? 'online' : null;
 
-/** The race code in the link (…/#k3v6q2rt), if this page was opened from one. */
-export const raceCode = () => /^#([a-z0-9]{6,12})$/.exec(location.hash)?.[1] ?? '';
+/** The race code in the link (…/#48213), if this page was opened from one. */
+export const raceCode = () => /^#([a-z0-9]{5,12})$/.exec(location.hash)?.[1] ?? '';
+export function setRaceCode(code: string) { history.replaceState(null, '', '#' + code); }
 export function raceLink(): string {
-  if (!raceCode()) {
-    const abc = 'abcdefghjkmnpqrstuvwxyz23456789';
-    history.replaceState(null, '', '#' + Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => abc[b % abc.length]).join(''));
-  }
+  if (!raceCode()) setRaceCode(String(10000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 90000)));
   return location.href;
 }
 
@@ -77,35 +75,58 @@ async function openRoom(): Promise<Link> {
   const me = mine();
   if (dead || !me) throw new Error('not admitted');
   return {
-    me, others: () => roster.all(), alive: () => !dead,
+    me, others: () => roster.all(), alive: () => !dead, up: () => room.connected(), close() {},
     send: (s) => { room.presence({ duel: s }).catch(() => {}); },
   };
 }
 
-function openLan(): Promise<Link> {
+const myId = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(36)).join('').slice(0, 12);
+
+/** A relay connection that repairs itself: phones cut it whenever the player switches app. */
+function openRelay(code: string): Promise<Link> {
   return new Promise((ok, no) => {
-    const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/link?race=${linkKind === 'online' ? raceCode() : ''}`);
+    const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/link?race=${code}&id=${myId}`;
     const roster = new Roster();
-    ws.onerror = () => no(new Error('no server'));
-    ws.onclose = () => no(new Error('closed')); // ignored once connected
-    ws.onmessage = (e) => {
-      const m = JSON.parse(e.data);
-      if (m.me) ok({
-        me: m.me, others: () => roster.all(), alive: () => ws.readyState === 1,
-        send: (s) => { if (ws.readyState === 1) ws.send(JSON.stringify(s)); },
-      });
-      else if (m.s) roster.put(m.id, m.s);
-      else roster.drop(m.id);
+    let ws: WebSocket, done = false, joined = false, failures = 0, hiddenAt = 0;
+    const stop = () => { done = true; ws.close(); document.removeEventListener('visibilitychange', seen); removeEventListener('online', dial); };
+    const link: Link = {
+      me: myId, others: () => roster.all(), alive: () => !done, up: () => ws.readyState === 1, close: stop,
+      send: (s) => { if (ws.readyState === 1) ws.send(JSON.stringify(s)); },
     };
+    function dial() {
+      const old = ws, now = (ws = new WebSocket(url));
+      old?.close();
+      now.onmessage = (e) => {
+        if (now !== ws) return;
+        const m = JSON.parse(e.data);
+        if (m.me) { joined = true; failures = 0; ok(link); } else if (m.s) roster.put(m.id, m.s); else roster.drop(m.id);
+      };
+      now.onclose = (e) => {
+        if (now !== ws || done) return;
+        if (e.code === 1013 || e.code === 1008 || (!joined && ++failures > 4)) { stop(); no(new Error(e.code === 1013 ? 'full' : 'no server')); return; }
+        setTimeout(() => { if (now === ws && !done) dial(); }, 700);
+      };
+    }
+    // After a pause the old socket can look open and still be dead, so always replace it.
+    function seen() {
+      if (document.hidden) hiddenAt = performance.now();
+      else if (ws.readyState !== 1 || performance.now() - hiddenAt > 2000) dial();
+    }
+    document.addEventListener('visibilitychange', seen);
+    addEventListener('online', dial);
+    dial();
   });
 }
 
-let open: Promise<Link> | null = null;
+let open: Promise<Link> | null = null, openFor = '';
 export async function connect(): Promise<Link> {
-  open ??= linkKind === 'room' ? openRoom() : openLan();
+  const code = linkKind === 'online' ? raceCode() : '';
+  if (open && code !== openFor) { const old = open; open = null; void old.then((l) => l.close(), () => {}); }
+  openFor = code;
+  const mine = (open ??= linkKind === 'room' ? openRoom() : openRelay(code));
   try {
-    const l = await open;
-    if (!l.alive()) { open = null; return connect(); }
+    const l = await mine;
+    if (!l.alive()) { if (open === mine) open = null; return connect(); }
     return l;
-  } catch (e) { open = null; throw e; }
+  } catch (e) { if (open === mine) open = null; throw e; }
 }
