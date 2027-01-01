@@ -198,7 +198,7 @@ function gates(scoring: boolean) {
     f.fuel = clamp(f.fuel + 0.16); f.kick = Math.min(70, f.kick + 42);
     const pts = 250 * run.mult;
     run.score += pts; sound.gate(run.streak); view.shake = Math.max(view.shake, 0.25);
-    if (racing() && run.gates % RACE.gatesPerMissile === 0 && duel!.ammo < RACE.maxAmmo) { duel!.ammo++; say('Missile loaded', 0); } else say(run.streak > 2 ? `${run.streak} gates in a row` : 'Gate', pts);
+    if (racing() && run.gates % RACE.gatesPerRocket === 0 && duel!.ammo < RACE.maxAmmo) { duel!.ammo++; say('Rocket loaded', 0); } else say(run.streak > 2 ? `${run.streak} gates in a row` : 'Gate', pts);
   } else { run.streak = 0; sound.miss(); if (racing()) f.kick = -60; say('Missed the gate', 0); }
   if (t.kind !== 'open' && pos.y < t.top) {
     const pts = 400 * run.mult;
@@ -315,10 +315,14 @@ function rivalHud(d: Duel | null) {
   const e = $('rival'), b = $('fire');
   e.hidden = !d?.flying; b.hidden = !d; $('tail').hidden = true;
   if (!d) return;
-  const lock = d.ammo > 0 && d.locked(pos, fwd);
+  const lock = d.ammo > 0 && d.lined(pos, fwd, f.v);
+  const aimAt = $('lead');
+  aimAt.hidden = !d.ammo || !d.lead(pos, f.v, spot) || (spot.project(camera), spot.z > 1 || Math.abs(spot.x) > 0.96 || Math.abs(spot.y) > 0.9);
+  if (!aimAt.hidden) { aimAt.style.transform = `translate(${((spot.x + 1) / 2) * innerWidth}px, ${((1 - spot.y) / 2) * innerHeight}px)`; aimAt.classList.toggle('on', lock); }
+  sightHud(d);
   b.classList.toggle('lock', lock);
-  put('fire', d.ammo ? (lock ? 'Fire' : `${d.ammo} missile${d.ammo > 1 ? 's' : ''}`) : 'No missile');
-  $('warn').hidden = !d.threatened;
+  put('fire', d.ammo ? `Rocket ×${d.ammo}` : 'No rockets');
+  $('warn').hidden = !d.threat(pos, vel);
   if (!d.flying) return;
   spot.copy(d.model.position); spot.y += 7; spot.project(camera);
   const behind = spot.z > 1;
@@ -333,7 +337,6 @@ function rivalHud(d: Duel | null) {
   e.classList.toggle('tailing', !!tail);
   e.style.transform = tail ? `translate(${$('mirror').offsetLeft}px, ${$('mirror').offsetTop + $('mirror').offsetHeight}px)`
     : `translate(${((x + 1) / 2) * innerWidth}px, ${((1 - y) / 2) * innerHeight}px)`;
-  e.classList.toggle('lock', lock);
   const gap = Math.round(d.rivalAt + pos.z);
   if (d.fight) put('rivaldist', `Rival ${fmt(d.model.position.distanceTo(pos))} m`);
   else put('rivaldist', `Rival ${fmt(Math.abs(gap))} m ${gap > 0 ? 'ahead' : 'behind'}`);
@@ -349,7 +352,6 @@ function hud() {
     put('timeunit', `first to ${FIGHT.kills}`);
     bar('hp', d.state.hp / 100);
     $('hp').classList.toggle('hot', d.state.hp < 35);
-    sightHud(d);
   } else {
   put('score', d ? (-pos.z >= d.rivalAt ? '1st' : '2nd') : fmt(run.score));
   put('time', d ? (Math.max(0, FINISH + pos.z) / 1000).toFixed(1) : Math.max(0, run.time).toFixed(1));
@@ -511,8 +513,8 @@ function waiting() {
   $('invite').hidden = $('joinrow').hidden = !alone; $('codeline').hidden = linkKind !== 'online';
   put('code', raceCode());
   put('lhelp', d.crowded ? 'Two players are already here. You are next if one leaves.'
-    : r && war ? `First to ${FIGHT.kills} kills over open country. Put your rival in the sight and the cannon fires by itself. Fire missiles on a lock; drop below ${FIGHT.dodgeBelow} m to shake one off. Crashing gives your rival a point.`
-    : r ? `First through the white ring wins. Hit gates for speed. Missiles need the rival in front of you; drop below ${RACE.dodgeBelow} m to shake one off.`
+    : r && war ? `First to ${FIGHT.kills} kills over open country. Put your rival in the sight and the cannon fires by itself. Rockets fly straight: put the circle on the yellow cross, then fire. Turn hard to dodge one. Crashing gives your rival a point.`
+    : r ? `First through the white ring wins. Hit gates for speed. Rockets fly straight: put the circle on the yellow cross, then fire. Turn hard to dodge one.`
     : linkKind === 'online' ? 'Send your friend the link, or have them open this site and enter your race code.'
     : linkKind === 'lan' ? 'On the other phone, join the same Wi-Fi, open this same address and tap Play a friend.'
     : 'Invite your friend from the Share menu of this page. They open it signed in to Claude and tap Play a friend.');
@@ -539,13 +541,14 @@ async function duelStart() {
       show('play');
       mirror.measure(ratio);
     },
-    incoming() { say(`Missile! Get below ${fighting() ? FIGHT.dodgeBelow : RACE.dodgeBelow} m`, 0); alarm = 0; },
+    incoming() { alarm = 0; },
     damaged(points) { if (wound(points)) return; if (clock - lastPing > 0.12) { lastPing = clock; sound.thud(); } view.shake = Math.max(view.shake, 0.3); },
     struck() {
-      if (fighting()) { if (!wound(FIGHT.missile)) { sound.crash(); view.shake = 1.3; say('You were hit', 0); } return; }
+      if (fighting()) { if (!wound(FIGHT.rocket)) { sound.crash(); view.shake = 1.3; say('You were hit', 0); } return; }
       sound.crash(); view.shake = 1.3; f.v *= 0.45; f.kick = -90; f.fuel = 0; run.low = 0; say('You were hit', 0); },
-    dodged() { sound.whoosh(); f.kick = 30; say('Missile dodged', 0); },
-    landed(hit) { if (hit) sound.boom(); say(hit ? 'Direct hit' : 'They dodged it', 0); },
+    dodged() { sound.whoosh(); f.kick = 30; say('Rocket dodged', 0); },
+    landed(hit) { if (hit) sound.boom(); say(hit ? 'Direct hit' : 'Just missed', 0); },
+    solid: (p) => p.y < surfaceAt(p.x, p.z) || hitsBuilding(p, 0) || course.hits(p, 0),
     rivalGone() { d.end(); lobby('Your rival left'); },
   }, [own, save.paint[own]]);
   lobby('Play a friend');
@@ -600,7 +603,7 @@ function race(dt: number) {
   const d = duel!;
   const n = Math.ceil(-d.clock);
   if (n !== lastCount && n >= 0 && n <= 3) { lastCount = n; if (n) { say(String(n), 0); sound.tick(); } else { say('Go!', 0); sound.gate(7); } }
-  if (d.threatened && (alarm -= dt) <= 0) { alarm = 0.28; sound.alarm(); }
+  if (d.threat(pos, vel) && (alarm -= dt) <= 0) { alarm = 0.28; sound.alarm(); }
   if (d.fight) { war(dt); return; }
   const s = d.state, r = d.rival!.s;
   if (!s.fin && mode === 'play' && -pos.z >= FINISH) { s.fin = Math.max(0.01, d.clock); sound.gate(12); say(r.fin ? 'Finished' : 'First across the line', 0); rivalFin = d.clock; }
@@ -616,8 +619,7 @@ function race(dt: number) {
 }
 function shoot() {
   if (!racing() || mode !== 'play' || !duel!.ammo) return;
-  if (!duel!.locked(pos, fwd)) { say('No lock. Get your rival in front of you', 0); return; }
-  sound.launch(); duel!.fire(pos);
+  if (run.safe <= 0 && duel!.fire(pos, fwd, f.v)) sound.launch();
 }
 
 function pause() {
@@ -730,7 +732,7 @@ function draw(dt: number) {
     if (duel) {
       const on = racing();
       duel.state.up = mode !== 'dead';
-      duel.tick(dt, on ? [pos.x, pos.y, pos.z, f.yaw, f.pitch, f.roll, f.v, f.heat] : null, pos, f.agl);
+      duel.tick(dt, on ? [pos.x, pos.y, pos.z, f.yaw, f.pitch, f.roll, f.v, f.heat] : null, pos);
       if (racing()) race(dt); else if (mode === 'lobby' && duel?.link) waiting();
     }
     sparks.update(dt);

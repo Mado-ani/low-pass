@@ -1,7 +1,7 @@
 // Particles, wingtip vapour and the Mach cone.
 import * as THREE from 'three';
 
-const MAX = 600;
+const MAX = 1000;
 export class Particles {
   private pos = new Float32Array(MAX * 3);
   private vel = new Float32Array(MAX * 3);

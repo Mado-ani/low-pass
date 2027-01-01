@@ -58,12 +58,15 @@ svg { width: 30px; fill: none; stroke: currentColor; stroke-width: 3; display: b
 #modes button:disabled { cursor: default; }
 #mwho:not(:empty) { margin-bottom: 8px; }
 #armour, #sight, #hurt, #rival em { display: none; }
-.war #sight, .war #hurt { display: block; }
+.duel #sight, .war #hurt { display: block; }
 .war #armour { display: flex; align-items: center; gap: 8px; left: var(--l); top: calc(var(--t) + 42px); width: 132px; font-size: 15px; }
 #hp.hot, #rhp { background: var(--hot); }
 .war .multi { display: none; }
 .war #rival em { display: block; position: absolute; bottom: 36px; width: 70px; margin-left: -35px; height: 6px; }
 .war #rival.tailing em { bottom: auto; top: 30px; }
+#lead { left: 0; top: 0; }
+#lead i { position: absolute; width: 26px; height: 26px; margin: -13px; background: linear-gradient(var(--sig), var(--sig)) center / 100% 4px no-repeat, linear-gradient(var(--sig), var(--sig)) center / 4px 100% no-repeat; filter: drop-shadow(0 0 1.5px #10292e); }
+#lead.on i { transform: scale(1.5); }
 #sight { left: 0; top: 0; }
 #sight i { position: absolute; width: 76px; height: 76px; margin: -38px; border: 3px solid #fff7eac0; border-radius: 50%; }
 #sight i::after { content: ''; position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px; border-radius: 50%; background: #fff7ea; }
@@ -86,7 +89,6 @@ svg { width: 30px; fill: none; stroke: currentColor; stroke-width: 3; display: b
 #rival span { position: absolute; bottom: 10px; width: 170px; margin-left: -85px; text-align: center; font-weight: 700; }
 #rival.tailing > i { display: none; }
 #rival.tailing span { bottom: auto; top: 3px; }
-#rival.lock > i { width: 46px; height: 46px; margin: 0 -26px; border: 3px solid var(--hot); border-radius: 50%; }
 #map { left: var(--l); top: 40%; width: 96px; height: 132px; border: 2px solid #10292ea0; border-radius: 8px; }
 #mirror { display: none; left: 50%; top: calc(var(--t) + 78px); width: min(58vw, 340px); aspect-ratio: 3.6; transform: translateX(-50%); border: 3px solid #10292e; border-radius: 6px; box-shadow: 0 0 0 1px #ffffff80; }
 .duel #mirror { display: block; }
@@ -95,7 +97,7 @@ svg { width: 30px; fill: none; stroke: currentColor; stroke-width: 3; display: b
 #warn { left: 50%; top: 36%; transform: translateX(-50%); background: var(--hot); color: #2b0c04; font-size: 22px; font-weight: 800; padding: 2px 14px; border-radius: 5px; text-shadow: none; white-space: nowrap; }
 #fire { display: none; position: fixed; right: var(--r); bottom: var(--b); min-width: 112px; height: 56px; padding: 0 16px; border-radius: 28px; background: #0e3138d0; font-weight: 700; font-size: 18px; touch-action: none; }
 .duel[data-mode=play] #fire { display: block; }
-#fire.lock { background: var(--hot); color: #2b0c04; font-size: 24px; font-weight: 800; }
+#fire.lock { background: var(--hot); color: #2b0c04; font-weight: 800; }
 .touch.duel #fire { bottom: calc(var(--b) + 170px); }
 #how { font-size: 20px; }
 #final { font-size: 76px; line-height: 1; color: var(--sig); }

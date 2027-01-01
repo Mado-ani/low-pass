@@ -13,6 +13,7 @@ export interface PlayerState {
   p: number[];        // x, y, z, yaw, pitch, roll, speed, heat
   up: boolean;        // false while wrecked
   shot: number; hit: number; dodge: number; // counters, so none can be missed
+  rk: number[];       // latest rocket: launch point, direction, speed
   gun: boolean;       // cannon firing now
   dmg: number;        // all cannon damage dealt to the rival this match
   hp: number; dead: number; // own armour, and times shot down
@@ -44,6 +45,7 @@ function clean(v: unknown): PlayerState | null {
     n: num(o.n), j: num(o.j, 0, 1e15), ready: o.ready === true, racing: o.racing === true, up: o.up !== false,
     mode: num(o.mode, 0, 1) >= 1 ? 1 : 0,
     go: go.length === 3 ? [num(go[0]), num(go[1], 1, 1e7), num(go[2], 0, 1) >= 1 ? 1 : 0] : null,
+    rk: Array.from({ length: 7 }, (_, i) => num(list(o.rk)[i], -1e5, 1e5)),
     gun: o.gun === true, dmg: num(o.dmg, 0, 1e5), hp: num(o.hp, 0, 100), dead: num(o.dead, 0, 999),
     p: Array.from({ length: 8 }, (_, i) => num(p[i], -1e6, 1e6)),
     shot: num(o.shot), hit: num(o.hit), dodge: num(o.dodge), fin: num(o.fin, 0, 1e4),

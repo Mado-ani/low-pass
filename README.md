@@ -36,7 +36,7 @@ Portal builds hide the button.
 
 The player who joined first picks **Race** (canyon) or **Dogfight** (open country). Rules are in the
 `RACE` and `FIGHT` blocks of `src/duel.ts`. Each jet is simulated on its own player's
-device, and the device being shot at decides whether a missile hit.
+device, and the device being shot at decides whether a rocket hit.
 
 ## Build for a portal
 
@@ -61,7 +61,7 @@ The portal builds have not been run inside either portal's test tool yet. Do tha
 | `src/audio.ts` | Synthesised engine, wind, boom and chimes |
 | `src/fx.ts` | Particles, wingtip vapour, Mach cone |
 | `src/input.ts` | Keyboard, mouse aim, touch stick |
-| `src/duel.ts` | Two-player race: pairing, rival jet, missiles |
+| `src/duel.ts` | Two-player race: pairing, rival jet, rockets |
 | `src/instruments.ts` | Rear-view mirror and map |
 | `src/link.ts` | The two ways to connect players |
 | `src/portal.ts` | CrazyGames and Poki adapters |
