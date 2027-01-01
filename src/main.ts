@@ -2,14 +2,15 @@ import * as THREE from 'three';
 import './style.css';
 import { Sound } from './audio';
 import { addLights, Course, FIRST, GAP, LABEL } from './course';
-import { Duel, RACE } from './duel';
+import { Duel, FIGHT, RACE } from './duel';
 import { MachCone, Particles, Trail } from './fx';
 import { ChartMap, Mirror } from './instruments';
 import { Input } from './input';
 import { JetModel, JETS, LIVERIES } from './jets';
+import { ARENA } from './land';
 import { linkKind, raceCode, raceLink, setRaceCode } from './link';
 import { connectPortal, type Portal } from './portal';
-import { clamp, groundAt, lerp, pathX, pathYaw, smooth, surfaceAt, World } from './world';
+import { clamp, groundAt, hitsBuilding, lerp, pathX, pathYaw, smooth, surfaceAt, World } from './world';
 
 // ---- Tuning: change these to change how the game feels ----
 const TUNE = {
@@ -74,6 +75,7 @@ const view = { yaw: 0, pitch: 0, fov: 62, shake: 0 };
 let duel: Duel | null = null;
 let away = false; // the leave-race card is open, so the autopilot flies
 const racing = () => !!duel?.state.racing;
+const fighting = () => !!duel?.fight;
 const FINISH = FIRST + RACE.gates * GAP;
 // Races are even: every jet flies with the Kestrel's numbers.
 const stats = () => (racing() ? JETS[1] : JETS[save.jet]);
@@ -86,9 +88,25 @@ function place(s: number, h: number) {
   jet.visible = true;
 }
 
+/** Steers towards a point, by the shortest turn. */
+function steer(tx: number, ty: number, tz: number, climb: number) {
+  let want = Math.atan2(-(tx - pos.x), -(tz - pos.z)) - f.yaw;
+  want = Math.atan2(Math.sin(want), Math.cos(want));
+  return { x: clamp(-want * 4, -1, 1), y: clamp((Math.atan2(ty - pos.y, Math.max(60, Math.hypot(tx - pos.x, tz - pos.z))) * 1.6) / climb, -1, 1) };
+}
+/** The autopilot in a dogfight: chase the rival, stay clear of the ground and the city. */
+function hunter() {
+  const r = duel!.flying ? duel!.model.position : null, x = pos.x + fwd.x * 400, z = pos.z + fwd.z * 400;
+  const floor = Math.max(surfaceAt(x, z) + 60, Math.hypot(x, z) < 900 ? 260 : 0);
+  const a = steer(r?.x ?? 0, Math.max(floor, r?.y ?? 240), r?.z ?? 0, FIGHT_CLIMB);
+  return pos.y < floor ? { x: a.x, y: 1 } : a;
+}
+const FIGHT_CLIMB = 1;
+
 /** Flies towards the next gate. Runs the title screen, and can test the course. */
 function autopilot() {
   const t = course.target;
+  if (fighting()) return hunter();
   const s = -pos.z, ahead = s + 190;
   let tx = pathX(ahead), tz = -ahead, ty = 26;
   if (t && t.s - s < 330) {
@@ -123,8 +141,8 @@ function fly(dt: number, x: number, y: number, burn: boolean, brake: boolean) {
   f.yaw += yawRate * dt;
 
   // The stick sets a climb angle; letting go levels the jet.
-  let want = f.iy * TUNE.climb;
-  if (pos.y > 620) want = Math.min(want, -0.15);
+  let want = f.iy * (fighting() ? FIGHT_CLIMB : TUNE.climb);
+  if (pos.y > (fighting() ? 900 : 620)) want = Math.min(want, -0.15);
   // Ground effect: a soft cushion that makes very low flying possible, not free.
   if (f.agl < 13 && want < 0) want *= clamp((f.agl - 3) / 10);
   const before = f.pitch;
@@ -160,6 +178,7 @@ function crashed(): boolean {
     tip.copy(pos).addScaledVector(right, m * stats().span * 0.8);
     if (tip.y < groundAt(tip.x, tip.z)) { run.how = 'You clipped the canyon wall'; return true; }
   }
+  if (hitsBuilding(pos, 1.5)) { run.how = 'You hit a building'; return true; }
   if (course.hits(pos, 1.6)) { run.how = 'You hit an obstacle'; return true; }
   return false;
 }
@@ -209,6 +228,7 @@ const ORANGE = new THREE.Color('#ff8a2a'), SMOKE = new THREE.Color('#4a3a33'), F
 const tmp = new THREE.Vector3(), zero = new THREE.Vector3();
 function explode() {
   sound.crash(); view.shake = 1.6;
+  if (fighting()) { duel!.state.dead++; duel!.state.hp = 0; duel!.state.gun = false; }
   for (let i = 0; i < 70; i++) sparks.emit(pos, zero, 42, ORANGE, 5 + Math.random() * 7, 0.5 + Math.random() * 0.6, 5);
   for (let i = 0; i < 60; i++) sparks.emit(pos, tmp.set(0, 20, 0), 22, SMOKE, 7 + Math.random() * 8, 1.2 + Math.random() * 1.4, 9);
   jet.visible = false;
@@ -281,6 +301,15 @@ const bar = (id: string, v: number) => { const k = v.toFixed(3); if (seen[id] !=
 function pop(id: string) { const e = $(id); e.classList.remove('pop'); void e.offsetWidth; e.classList.add('pop'); }
 function say(text: string, pts: number) { put('saytext', text); put('saypts', pts && !racing() ? '+' + fmt(pts) : ''); pop('say'); }
 
+/** The gun sight: where the nose points, half a kilometre out. */
+function sightHud(d: Duel) {
+  spot.copy(pos).addScaledVector(fwd, 500).project(camera);
+  const e = $('sight');
+  e.style.transform = `translate(${((spot.x + 1) / 2) * innerWidth}px, ${((1 - spot.y) / 2) * innerHeight}px)`;
+  e.classList.toggle('hot', d.onTarget);
+  bar('rhp', d.rival!.s.racing ? d.rival!.s.hp / 100 : 1);
+}
+
 const spot = new THREE.Vector3();
 function rivalHud(d: Duel | null) {
   const e = $('rival'), b = $('fire');
@@ -306,15 +335,26 @@ function rivalHud(d: Duel | null) {
     : `translate(${((x + 1) / 2) * innerWidth}px, ${((1 - y) / 2) * innerHeight}px)`;
   e.classList.toggle('lock', lock);
   const gap = Math.round(d.rivalAt + pos.z);
-  put('rivaldist', `Rival ${fmt(Math.abs(gap))} m ${gap > 0 ? 'ahead' : 'behind'}`);
+  if (d.fight) put('rivaldist', `Rival ${fmt(d.model.position.distanceTo(pos))} m`);
+  else put('rivaldist', `Rival ${fmt(Math.abs(gap))} m ${gap > 0 ? 'ahead' : 'behind'}`);
 }
 
 const mark = new THREE.Vector3();
 function hud() {
-  const d = racing() ? duel! : null;
+  const d = racing() ? duel! : null, war = fighting();
+  if (d && war) {
+    const left = Math.max(0, Math.ceil(FIGHT.limit - Math.max(0, d.clock)));
+    put('score', `${d.rival!.s.racing ? d.rival!.s.dead : 0} – ${d.state.dead}`);
+    put('time', `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`);
+    put('timeunit', `first to ${FIGHT.kills}`);
+    bar('hp', d.state.hp / 100);
+    $('hp').classList.toggle('hot', d.state.hp < 35);
+    sightHud(d);
+  } else {
   put('score', d ? (-pos.z >= d.rivalAt ? '1st' : '2nd') : fmt(run.score));
   put('time', d ? (Math.max(0, FINISH + pos.z) / 1000).toFixed(1) : Math.max(0, run.time).toFixed(1));
   put('timeunit', d ? 'km to go' : 'seconds');
+  }
   rivalHud(d);
   put('mult', '×' + run.mult);
   const i = [1, 2, 4, 8].indexOf(run.mult), a = TUNE.steps[i], b = TUNE.steps[i + 1] ?? TUNE.steps[3];
@@ -323,7 +363,7 @@ function hud() {
   put('speed', fmt(f.v * 3.6));
   put('mach', 'Mach ' + (f.v / TUNE.mach1).toFixed(2));
   put('alt', fmt(Math.max(0, f.agl)));
-  bar('altbar', clamp(f.agl / 90));
+  bar('altbar', clamp(f.agl / (war ? 400 : 90)));
   $('altitude').classList.toggle('low', f.agl < TUNE.low);
   bar('fuel', f.fuel);
 
@@ -435,11 +475,21 @@ function respawn() {
   while (course.target && course.target.s < -pos.z) course.next++;
 }
 
+/** Back into a dogfight on the far side from the rival, with fresh armour. */
+function rejoin() {
+  const r = duel!.model.position;
+  face(Math.atan2(-r.x, -r.z) + (Math.random() - 0.5));
+  duel!.state.hp = 100; f.fuel = 1; f.agl = 160;
+  jet.visible = true;
+}
+
 // ---- Two players ----
 function lobby(title: string) {
+  world.setTheme('canyon');
   course.reset(7); place(500, 30); run.mult = 1; run.safe = 0; f.fuel = 1;
+  fill();
   away = false;
-  document.body.classList.remove('duel');
+  document.body.classList.remove('duel', 'war');
   put('ltitle', title);
   show('lobby');
   waiting();
@@ -449,7 +499,11 @@ function waiting() {
   if (!d) return;
   const on = !!d.link?.up(), r = on ? d.rival : null;
   put('lyou', !on ? 'Connecting…' : d.state.ready ? 'Ready' : 'Here');
-  put('lrival', r ? (r.s.ready ? 'Ready' : r.s.racing ? 'Finishing a race' : 'Here') : 'Not here yet');
+  put('lrival', r ? (r.s.ready ? 'Ready' : r.s.racing ? 'Still playing' : 'Here') : 'Not here yet');
+  const war = d.choice === 1;
+  $('mrace').setAttribute('aria-pressed', String(!war)); $('mwar').setAttribute('aria-pressed', String(war));
+  $<HTMLButtonElement>('mrace').disabled = $<HTMLButtonElement>('mwar').disabled = !!r && !d.host;
+  put('mwho', r && !d.host ? 'Your rival chooses the mode' : '');
   put('ltally', d.wins[0] + d.wins[1] ? `You ${d.wins[0]}, rival ${d.wins[1]}` : '');
   $<HTMLButtonElement>('ready').disabled = !r || d.state.ready;
   put('ready', d.state.ready ? 'Waiting for your rival' : r ? 'Ready' : 'Waiting for a second player');
@@ -457,10 +511,11 @@ function waiting() {
   $('invite').hidden = $('joinrow').hidden = !alone; $('codeline').hidden = linkKind !== 'online';
   put('code', raceCode());
   put('lhelp', d.crowded ? 'Two players are already here. You are next if one leaves.'
+    : r && war ? `First to ${FIGHT.kills} kills over open country. Put your rival in the sight and the cannon fires by itself. Fire missiles on a lock; drop below ${FIGHT.dodgeBelow} m to shake one off. Crashing gives your rival a point.`
     : r ? `First through the white ring wins. Hit gates for speed. Missiles need the rival in front of you; drop below ${RACE.dodgeBelow} m to shake one off.`
     : linkKind === 'online' ? 'Send your friend the link, or have them open this site and enter your race code.'
-    : linkKind === 'lan' ? 'On the other phone, join the same Wi-Fi, open this same address and tap Race a friend.'
-    : 'Invite your friend from the Share menu of this page. They open it signed in to Claude and tap Race a friend.');
+    : linkKind === 'lan' ? 'On the other phone, join the same Wi-Fi, open this same address and tap Play a friend.'
+    : 'Invite your friend from the Share menu of this page. They open it signed in to Claude and tap Play a friend.');
 }
 async function duelStart() {
   sound.start();
@@ -468,26 +523,32 @@ async function duelStart() {
   save.jet = own; hangar();
   if (linkKind === 'online') raceLink();
   const d = duel = new Duel(scene, sparks, {
-    start(seed, host) {
+    start(seed, host, kind) {
       sound.start();
-      course.reset(seed, RACE.gates);
+      world.setTheme(kind ? 'land' : 'canyon');
+      course.reset(seed, kind ? -1 : RACE.gates);
       Object.assign(run, { score: 0, mult: 1, low: 0, time: 1e6, gates: 0, streak: 0, safe: 0, revived: false, start: 0, top: 0 });
       // A rolling start: both cross zero at cruise speed as the count ends.
       place(-JETS[1].cruise * RACE.countdown, 34);
       pos.x += host ? -15 : 15;
-      f.fuel = 1; lastCount = 9; rivalFin = 0;
+      if (kind) face(host ? 0 : Math.PI);
+      f.fuel = 1; lastCount = 9; rivalFin = 0; kills = 0;
       fill();
       document.body.classList.add('duel');
+      document.body.classList.toggle('war', !!kind);
       show('play');
       mirror.measure(ratio);
     },
-    incoming() { say(`Missile! Get below ${RACE.dodgeBelow} m`, 0); alarm = 0; },
-    struck() { sound.crash(); view.shake = 1.3; f.v *= 0.45; f.kick = -90; f.fuel = 0; run.low = 0; say('You were hit', 0); },
+    incoming() { say(`Missile! Get below ${fighting() ? FIGHT.dodgeBelow : RACE.dodgeBelow} m`, 0); alarm = 0; },
+    damaged(points) { if (wound(points)) return; if (clock - lastPing > 0.12) { lastPing = clock; sound.thud(); } view.shake = Math.max(view.shake, 0.3); },
+    struck() {
+      if (fighting()) { if (!wound(FIGHT.missile)) { sound.crash(); view.shake = 1.3; say('You were hit', 0); } return; }
+      sound.crash(); view.shake = 1.3; f.v *= 0.45; f.kick = -90; f.fuel = 0; run.low = 0; say('You were hit', 0); },
     dodged() { sound.whoosh(); f.kick = 30; say('Missile dodged', 0); },
     landed(hit) { if (hit) sound.boom(); say(hit ? 'Direct hit' : 'They dodged it', 0); },
     rivalGone() { d.end(); lobby('Your rival left'); },
   }, [own, save.paint[own]]);
-  lobby('Race a friend');
+  lobby('Play a friend');
   try { await d.open(); if (duel !== d) d.close(); else waiting(); }
   catch (e) {
     if (duel !== d) return;
@@ -499,14 +560,48 @@ async function duelStart() {
       : 'This view cannot connect players. Open the page in Claude while signed in, as its owner or an invited guest.');
   }
 }
-function leave() { duel?.close(); duel = null; away = false; document.body.classList.remove('duel'); }
+function leave() { duel?.close(); duel = null; away = false; document.body.classList.remove('duel', 'war'); }
 
+/** Put the jet on the edge of the fight, flying inwards. angle 0 is the south side. */
+function face(angle: number) {
+  const x = Math.sin(angle) * FIGHT.start, z = Math.cos(angle) * FIGHT.start;
+  pos.set(x, Math.max(240, surfaceAt(x, z) + 160), z);
+  Object.assign(f, { yaw: angle, pitch: 0, roll: 0, ix: 0, iy: 0, v: stats().cruise, heat: 0, kick: 0, sonic: false });
+  view.yaw = angle; view.pitch = 0;
+  trails.forEach((t) => t.clear());
+}
+/** Take damage. True if that was the end of this jet. */
+function wound(points: number): boolean {
+  const s = duel!.state;
+  if (mode !== 'play' || run.safe > 0 || s.fin) return false;
+  s.hp = Math.max(0, s.hp - points); lastHurt = clock;
+  const e = $('hurt'); e.style.opacity = '1'; requestAnimationFrame(() => { e.style.opacity = '0'; });
+  if (s.hp > 0) return false;
+  explode(); say('Shot down', 0);
+  return true;
+}
+function war(dt: number) {
+  const d = duel!, s = d.state, r = d.rival!.s, live = r.racing;
+  if (d.cannon(dt, pos, fwd, f.v, mode === 'play' && run.safe <= 0 && !s.fin)) sound.gun();
+  if (d.onTarget && clock - lastPing > 0.16) { lastPing = clock; sound.ping(); }
+  if (live && r.dead > kills) { kills = r.dead; if (!s.fin) { say('Rival down', 0); sound.level(4); } }
+  const over = Math.max(s.dead, live ? r.dead : 0) >= FIGHT.kills || d.clock > FIGHT.limit || (live && r.fin > 0);
+  if (!s.fin && over) { s.fin = Math.max(0.01, d.clock); rivalFin = d.clock; }
+  // Wait a moment, so that both sides count the same last shot.
+  if (s.fin && d.clock - rivalFin > 2) {
+    const mine = kills, theirs = s.dead;
+    if (mine !== theirs) d.wins[mine > theirs ? 0 : 1]++;
+    d.end(); lobby(`${mine > theirs ? 'You win' : mine < theirs ? 'Your rival wins' : 'A draw'}, ${mine} – ${theirs}`);
+  }
+}
+let kills = 0, lastPing = 0, lastHurt = 0, edgeSaid = 0;
 let lastCount = 9, alarm = 0, rivalFin = 0;
 function race(dt: number) {
   const d = duel!;
   const n = Math.ceil(-d.clock);
   if (n !== lastCount && n >= 0 && n <= 3) { lastCount = n; if (n) { say(String(n), 0); sound.tick(); } else { say('Go!', 0); sound.gate(7); } }
   if (d.threatened && (alarm -= dt) <= 0) { alarm = 0.28; sound.alarm(); }
+  if (d.fight) { war(dt); return; }
   const s = d.state, r = d.rival!.s;
   if (!s.fin && mode === 'play' && -pos.z >= FINISH) { s.fin = Math.max(0.01, d.clock); sound.gate(12); say(r.fin ? 'Finished' : 'First across the line', 0); rivalFin = d.clock; }
   if (!s.fin && r.fin && r.racing && !rivalFin) { rivalFin = d.clock; say('Your rival finished', 0); }
@@ -567,6 +662,7 @@ $('joinrow').addEventListener('submit', (e) => {
   setRaceCode(code); switchRace();
 });
 if (linkKind === 'online') addEventListener('hashchange', () => { if (raceCode()) switchRace(); });
+on('mrace', () => { duel?.choose(0); waiting(); }); on('mwar', () => { duel?.choose(1); waiting(); });
 on('invite', async () => {
   const url = raceLink();
   if (navigator.share) { try { await navigator.share({ title: 'Low Pass', text: 'Race me in Low Pass', url }); return; } catch (e) { if ((e as Error).name === 'AbortError') return; } }
@@ -597,9 +693,16 @@ function step(dt: number) {
   } else if (mode === 'play') {
     input.read(save.invert);
     const count = racing() && duel!.clock < 0, done = racing() && duel!.state.fin > 0;
-    const bot = count ? { x: 0, y: 0 } : debug.auto || away || done ? autopilot() : input;
+    let bot: { x: number; y: number } = count ? { x: 0, y: 0 } : debug.auto || away || done ? autopilot() : input;
     const burn = !count && !away && !done && (debug.auto ? debug.burn : input.burn);
     if (done) run.safe = 1;
+    const h = fighting() ? duel!.state : null, out = Math.hypot(pos.x, pos.z);
+    if (h && h.hp < 100 && clock - lastHurt > 7) h.hp = Math.min(100, h.hp + dt * 4);
+    if (h && out > ARENA && pos.x * fwd.x + pos.z * fwd.z > -0.5 * out) { // turned back at the edge of the fight
+      const back = steer(0, 0, 0, 1);
+      bot = { x: back.x, y: bot.y };
+      if (clock - edgeSaid > 4) { edgeSaid = clock; say('Turning back to the fight', 0); }
+    }
     run.safe = Math.max(0, run.safe - dt);
     // Small steps, so that a fast jet can never skip through a thin bridge.
     const n = Math.ceil((f.v * dt) / 2.5);
@@ -609,11 +712,11 @@ function step(dt: number) {
       if (crashed()) { explode(); return; }
       gates(true);
     }
-    scoring(dt);
+    if (!fighting()) scoring(dt);
   } else if (mode === 'dead') {
     run.deadFor += dt;
     if (run.deadFor > 1.5) {
-      if (racing()) { respawn(); run.safe = 2.5; run.low = 0; mode = 'play'; } else finish();
+      if (racing()) { if (fighting()) rejoin(); else respawn(); run.safe = 2.5; run.low = 0; mode = 'play'; } else finish();
     }
   }
 }
@@ -643,9 +746,10 @@ function draw(dt: number) {
     if (!debug.blind) world.update(pos, f.yaw, dt, 2);
     course.update(-pos.z, clock);
     if (mode === 'play' || mode === 'dead') {
-      if (racing()) mirror.aim(pos, view.yaw);
+      if (racing()) mirror.aim(pos, view.yaw, fighting());
       const r = duel?.flying ? duel.model : null;
-      chart.draw({ x: pos.x, z: pos.z, yaw: view.yaw }, r && { x: r.position.x, z: r.position.z, yaw: r.rotation.y }, course.stops, course.next, racing() ? FINISH : 0);
+      if (fighting()) chart.field({ x: pos.x, z: pos.z, yaw: view.yaw }, r && { x: r.position.x, z: r.position.z, yaw: r.rotation.y });
+      else chart.draw({ x: pos.x, z: pos.z, yaw: view.yaw }, r && { x: r.position.x, z: r.position.z, yaw: r.rotation.y }, course.stops, course.next, racing() ? FINISH : 0);
     }
     if (mode === 'play') hud();
   }

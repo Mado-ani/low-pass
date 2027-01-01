@@ -3,28 +3,12 @@
 import * as THREE from 'three';
 import { Builder } from './builder';
 
-export const clamp = (v: number, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
-export const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
-export const smooth = (a: number, b: number, v: number) => {
-  const t = clamp((v - a) / (b - a));
-  return t * t * (3 - 2 * t);
-};
+export { clamp, lerp, smooth, hash } from './math';
+import { hash, noise, smooth } from './math';
+import { drawStructures, landColour, landHeight, landTrees, structures } from './land';
 
-export function hash(x: number, z: number): number {
-  let h = Math.imul(x, 374761393) + Math.imul(z, 668265263);
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-}
-
-function noise(x: number, z: number): number {
-  const ix = Math.floor(x), iz = Math.floor(z);
-  let fx = x - ix, fz = z - iz;
-  fx = fx * fx * (3 - 2 * fx);
-  fz = fz * fz * (3 - 2 * fz);
-  const a = hash(ix, iz), b = hash(ix + 1, iz);
-  const c = hash(ix, iz + 1), d = hash(ix + 1, iz + 1);
-  return a + (b - a) * fx + (c - a) * fz + (a - b - c + d) * fx * fz;
-}
+export type Theme = 'canyon' | 'land';
+let theme: Theme = 'canyon';
 
 // ---- The canyon. s is distance flown, and the course runs towards -z. ----
 export function pathX(s: number): number {
@@ -36,6 +20,10 @@ export const canyonWidth = (s: number) =>
   80 + 14 * Math.sin(s / 900) - 18 * smooth(2000, 30000, s);
 
 function height(x: number, z: number): number {
+  return theme === 'land' ? landHeight(x, z) : canyonHeight(x, z);
+}
+
+function canyonHeight(x: number, z: number): number {
   const s = -z;
   const m = pathSlope(s);
   const d = Math.abs(x - pathX(s)) / Math.sqrt(1 + m * m);
@@ -118,12 +106,13 @@ function buildChunk(cx: number, cz: number): THREE.Mesh {
     const l = Math.hypot(nx, ny, nz) * (ny < 0 ? -1 : 1);
     nx /= l; ny /= l; nz /= l;
     const y = (ay + by + dy) / 3;
-    if (ny < 0.74) base.copy(PAL.strata[Math.abs(Math.floor((y + r * 9) / 17)) % 5]);
+    if (theme === 'land') base.copy(landColour((ax + bx + dx) / 3, (az + bz + dz) / 3, y, ny, r));
+    else if (ny < 0.74) base.copy(PAL.strata[Math.abs(Math.floor((y + r * 9) / 17)) % 5]);
     else if (y < 3) base.copy(PAL.sand);
     else if (y > 285 + r * 50) base.copy(PAL.snow);
     else if (y > 120) base.copy(r > 0.5 ? PAL.pine2 : PAL.grass2);
     else base.copy(r > 0.5 ? PAL.grass : PAL.grass2);
-    base.multiplyScalar(0.92 + r * 0.16);
+    base.multiplyScalar(theme === 'land' ? 0.96 + r * 0.08 : 0.92 + r * 0.16);
     b.tri(ax, ay, az, bx, by, bz, dx, dy, dz, shade(base, nx, ny, nz, lit));
   };
 
@@ -140,8 +129,9 @@ function buildChunk(cx: number, cz: number): THREE.Mesh {
 
       // Pines: baked into the chunk so they cost no extra draw calls.
       const steep = Math.max(Math.abs(h00 - h11), Math.abs(h10 - h01));
-      if (steep < 15 && mid > 4 && mid < 290 && r < 0.42) {
-        const count = r < 0.14 ? 2 : 1;
+      const wood = theme === 'land' ? landTrees(x + 10, z + 10, r) : r < 0.14 ? 2 : r < 0.42 ? 1 : 0;
+      if (wood && steep < 15 && mid > 4 && mid < 290) {
+        const count = wood;
         for (let k = 0; k < count; k++) {
           const u = (r * 91.7 + k * 0.47) % 1, v = (r * 53.1 + k * 0.31) % 1;
           const tx = x + u * CELL, tz = z + v * CELL;
@@ -158,9 +148,20 @@ function buildChunk(cx: number, cz: number): THREE.Mesh {
       }
     }
   }
+  if (theme === 'land') drawStructures(b, cx, cz, groundAt, shade);
   const mesh = new THREE.Mesh(b.geometry(), terrainMat);
   mesh.matrixAutoUpdate = false;
   return mesh;
+}
+
+/** Solid buildings and bridges near a point (open country only). */
+export function hitsBuilding(p: THREE.Vector3, margin: number): boolean {
+  if (theme !== 'land') return false;
+  const cx = Math.floor(p.x / SIZE), cz = Math.floor(p.z / SIZE);
+  for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++)
+    for (const s of structures(cx + i, cz + j))
+      if (p.y < s.y + s.h + margin && Math.abs(p.x - s.x) < s.w / 2 + margin && Math.abs(p.z - s.z) < s.d / 2 + margin) return true;
+  return false;
 }
 
 export const VIEW = 2300;
@@ -173,9 +174,24 @@ export class World {
   private fogNear = { value: 420 };
   private fogFar = { value: VIEW - 60 };
 
+  private glow = new THREE.Color();
+  setTheme(next: Theme) {
+    if (next === theme) return;
+    theme = next;
+    for (const m of this.chunks.values()) { this.scene.remove(m); m.geometry.dispose(); }
+    this.chunks.clear();
+    this.light();
+  }
+  private light() {
+    HAZE.set(theme === 'land' ? '#cfe0e6' : '#f2cda6');
+    this.glow.setRGB(...(theme === 'land' ? [0.5, 0.66, 0.7] : [0.75, 0.42, 0.22]) as [number, number, number]);
+    (this.scene.fog as THREE.Fog).color.copy(HAZE);
+  }
+
   constructor(private scene: THREE.Scene) {
     scene.fog = new THREE.Fog(HAZE, 420, VIEW - 60);
-    const common = { uNear: this.fogNear, uFar: this.fogFar, uTime: this.time, uSun: { value: SUN }, uHaze: { value: HAZE } };
+    this.light();
+    const common = { uGlow: { value: this.glow }, uNear: this.fogNear, uFar: this.fogFar, uTime: this.time, uSun: { value: SUN }, uHaze: { value: HAZE } };
 
     this.sky = new THREE.Mesh(
       new THREE.SphereGeometry(3000, 32, 20),
@@ -207,7 +223,7 @@ export class World {
       new THREE.ShaderMaterial({
         uniforms: common,
         vertexShader: `varying vec3 w; void main(){ vec4 p = modelMatrix*vec4(position,1.); w = p.xyz; gl_Position = projectionMatrix*viewMatrix*p; }`,
-        fragmentShader: `varying vec3 w; uniform vec3 uSun, uHaze; uniform float uTime, uNear, uFar;
+        fragmentShader: `varying vec3 w; uniform vec3 uSun, uHaze, uGlow; uniform float uTime, uNear, uFar;
           void main(){
             vec3 v = w - cameraPosition; float dist = length(v); v /= dist;
             vec2 p = w.xz*.11; float t = uTime*1.4, k = 1./(1.+dist*.004);
@@ -216,7 +232,7 @@ export class World {
               (cos(p.y*1.1-p.x*.6+t*.9)+sin(p.y*2.7+p.x*2.3-t*1.3)*.6+cos(p.x*5.9-p.y*5.2+t*2.)*.4)*.09*k));
             vec3 r = reflect(v, n); r.y = abs(r.y);
             float f = .08 + .8*pow(1.-max(dot(-v,n),0.), 4.);
-            vec3 sky = mix(vec3(.75,.42,.22), vec3(.16,.42,.5), smoothstep(.0,.55,r.y));
+            vec3 sky = mix(uGlow, vec3(.16,.42,.5), smoothstep(.0,.55,r.y));
             vec3 c = mix(vec3(.01,.16,.17), sky, f);
             c += vec3(1.,.8,.5)*pow(max(dot(r,uSun),0.), 90.)*1.3;
             c = mix(c, uHaze, smoothstep(uNear, uFar, dist));
@@ -246,7 +262,7 @@ export class World {
       const d = Math.hypot(dx, dz);
       if (d > VIEW + slack) return -1;
       const ahead = dx * fx + dz * fz;
-      return d < 700 + slack || ahead > d * 0.25 - slack ? d : -1;
+      return d < (theme === 'land' ? 1350 : 700) + slack || ahead > d * 0.25 - slack ? d : -1;
     };
     for (const [key, m] of this.chunks) {
       const [cx, cz] = key.split(',').map(Number);

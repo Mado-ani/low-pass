@@ -7,11 +7,15 @@ export interface PlayerState {
   n: number;          // rises with every update; a frozen n means the player is gone
   j: number;          // when they joined: the earliest player hosts
   ready: boolean;
-  go: [number, number] | null; // host only: race id and course seed
+  mode: number;       // the host's choice: 0 race, 1 dogfight
+  go: [number, number, number] | null; // host only: match id, course seed, mode
   racing: boolean;
   p: number[];        // x, y, z, yaw, pitch, roll, speed, heat
   up: boolean;        // false while wrecked
   shot: number; hit: number; dodge: number; // counters, so none can be missed
+  gun: boolean;       // cannon firing now
+  dmg: number;        // all cannon damage dealt to the rival this match
+  hp: number; dead: number; // own armour, and times shot down
   fin: number;        // finish time in seconds, 0 until then
   look: [number, number]; // jet and paint
 }
@@ -38,7 +42,9 @@ function clean(v: unknown): PlayerState | null {
   const look = list(o.look), go = list(o.go), p = list(o.p);
   return {
     n: num(o.n), j: num(o.j, 0, 1e15), ready: o.ready === true, racing: o.racing === true, up: o.up !== false,
-    go: go.length === 2 ? [num(go[0]), num(go[1], 1, 1e7)] : null,
+    mode: num(o.mode, 0, 1) >= 1 ? 1 : 0,
+    go: go.length === 3 ? [num(go[0]), num(go[1], 1, 1e7), num(go[2], 0, 1) >= 1 ? 1 : 0] : null,
+    gun: o.gun === true, dmg: num(o.dmg, 0, 1e5), hp: num(o.hp, 0, 100), dead: num(o.dead, 0, 999),
     p: Array.from({ length: 8 }, (_, i) => num(p[i], -1e6, 1e6)),
     shot: num(o.shot), hit: num(o.hit), dodge: num(o.dodge), fin: num(o.fin, 0, 1e4),
     look: [Math.floor(num(look[0], 0, 3)), Math.floor(num(look[1], 0, 3))],

@@ -67,6 +67,9 @@ export class Sound {
   }
   gate(streak: number) { const n = 523 * Math.pow(2, Math.min(streak, 12) / 12); this.tone(n, 0, 0.25, 0.22); this.tone(n * 1.5, 0.07, 0.35, 0.2); }
   alarm() { this.tone(1250, 0, 0.09, 0.16, 'square'); this.tone(940, 0.1, 0.09, 0.16, 'square'); }
+  gun() { this.burst(1900, 300, 0.07, 0.34); }
+  ping() { this.tone(1700, 0, 0.06, 0.13, 'triangle', 900); }
+  thud() { this.burst(700, 120, 0.16, 0.6); }
   launch() { this.burst(5000, 500, 0.7, 0.7); }
   miss() { this.tone(220, 0, 0.3, 0.15, 'square', 110); }
   level(m: number) { this.tone(330 * Math.sqrt(m), 0, 0.12, 0.12, 'square'); this.tone(440 * Math.sqrt(m), 0.08, 0.2, 0.12, 'square'); }

@@ -34,7 +34,8 @@ races live in its memory.
 
 Portal builds hide the button.
 
-Race rules are in the `RACE` block of `src/duel.ts`. Each jet is simulated on its own player's
+The player who joined first picks **Race** (canyon) or **Dogfight** (open country). Rules are in the
+`RACE` and `FIGHT` blocks of `src/duel.ts`. Each jet is simulated on its own player's
 device, and the device being shot at decides whether a missile hit.
 
 ## Build for a portal
@@ -54,6 +55,7 @@ The portal builds have not been run inside either portal's test tool yet. Do tha
 |---|---|
 | `src/main.ts` | Flight model, scoring, camera, HUD, screens. Start with the `TUNE` block |
 | `src/world.ts` | Terrain, river, sky. `pathX` sets the canyon's bends, `canyonWidth` its width |
+| `src/land.ts` | Dogfight country: city, villages, farms, roads, river, mountains |
 | `src/course.ts` | Gates, bridges, arches, river stacks and their collision |
 | `src/jets.ts` | The four jets: shape, speed, turn rate, price, paint |
 | `src/audio.ts` | Synthesised engine, wind, boom and chimes |

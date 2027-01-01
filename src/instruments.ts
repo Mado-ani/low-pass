@@ -1,6 +1,7 @@
 // The rear-view mirror and the map.
 import * as THREE from 'three';
 import type { Stop } from './course';
+import { ARENA, landPicture } from './land';
 import { canyonWidth, clamp, pathX, World } from './world';
 
 /** A second, backwards view drawn into the #mirror frame. */
@@ -28,9 +29,15 @@ export class Mirror {
     this.camera.updateProjectionMatrix();
   }
 
-  aim(pos: THREE.Vector3, yaw: number) {
+  private open = false;
+  aim(pos: THREE.Vector3, yaw: number, open: boolean) {
+    if (open !== this.open) { // a taller, lower view when there is country below
+      this.open = open;
+      this.camera.fov = open ? 36 : 24;
+      this.camera.updateProjectionMatrix();
+    }
     this.camera.position.set(pos.x, pos.y + 3, pos.z);
-    this.camera.rotation.set(-0.03, yaw + Math.PI, 0, 'YXZ');
+    this.camera.rotation.set(open ? -0.13 : -0.03, yaw + Math.PI, 0, 'YXZ');
     this.camera.updateMatrixWorld();
   }
 
@@ -38,7 +45,7 @@ export class Mirror {
   capture(renderer: THREE.WebGLRenderer, scene: THREE.Scene, world: World) {
     this.odd = !this.odd;
     if (this.box.w <= 0 || this.odd) return;
-    world.haze(120, 690); // the land further back has already been dropped
+    if (this.open) world.haze(300, 1340); else world.haze(120, 690); // the land further back has already been dropped
     renderer.setRenderTarget(this.target);
     renderer.render(scene, this.camera);
     renderer.setRenderTarget(null);
@@ -91,8 +98,12 @@ export class ChartMap {
       return [cx + (dx * cos - dz * sin) * k, cy + (dx * sin + dz * cos) * k];
     };
 
+    // See-through ground; the arrows and gates stay solid.
+    c.clearRect(0, 0, W, H);
+    c.globalAlpha = 0.45;
     c.fillStyle = '#7a3a24';
     c.fillRect(0, 0, W, H);
+    c.globalAlpha = 0.6;
     const s = -me.z, step = this.range / 26;
     c.lineJoin = 'round';
     for (const [wide, colour] of [[2.3, '#8a9a3f'], [1.16, '#2f8f97']] as const) {
@@ -102,6 +113,7 @@ export class ChartMap {
       c.lineWidth = Math.max(wide > 2 ? 7 : 3.5, canyonWidth(s) * wide * k);
       c.stroke();
     }
+    c.globalAlpha = 1;
     if (finish && Math.abs(finish - s) < this.range) {
       const [x, y] = at(pathX(finish), -finish);
       c.fillStyle = '#fff'; c.fillRect(x - 11, y - 2, 22, 4);
@@ -116,6 +128,37 @@ export class ChartMap {
       let [x, y] = at(rival.x, rival.z);
       x = clamp(x, 9, W - 9); y = clamp(y, 9, H - 9);
       this.arrow(x, y, me.yaw - rival.yaw, '#ff5a36');
+    }
+    this.arrow(cx, cy, 0, '#fff');
+  }
+
+  private land: HTMLCanvasElement | null = null;
+  /** The dogfight map: the country from above, centred on you. */
+  field(me: Blip, rival: Blip | null) {
+    const c = this.ctx, d = Math.min(2, devicePixelRatio || 1), span = 4400;
+    const W = this.el.clientWidth, H = this.el.clientHeight;
+    if (!W) return;
+    this.land ??= landPicture(span);
+    if (this.el.width !== Math.round(W * d)) { this.el.width = Math.round(W * d); this.el.height = Math.round(H * d); }
+    c.setTransform(d, 0, 0, d, 0, 0);
+    c.clearRect(0, 0, W, H);
+    const gap = rival ? Math.hypot(rival.x - me.x, rival.z - me.z) : 0;
+    this.range += (clamp(gap * 2.5, 2600, 9000) - this.range) * 0.06;
+    const k = H / this.range, cx = W / 2, cy = H * 0.55, cos = Math.cos(me.yaw), sin = Math.sin(me.yaw);
+    c.save();
+    c.translate(cx, cy); c.rotate(me.yaw); c.scale(k, k); c.translate(-me.x, -me.z);
+    c.globalAlpha = 0.66;
+    c.fillStyle = '#4b6f38';
+    c.fillRect(-20000, -20000, 40000, 20000 - span); c.fillRect(-20000, span, 40000, 20000);
+    c.fillRect(-20000, -span, 20000 - span, span * 2); c.fillRect(span, -span, 20000, span * 2);
+    c.drawImage(this.land, -span, -span, span * 2, span * 2);
+    c.globalAlpha = 0.9;
+    c.strokeStyle = '#fff7ea'; c.lineWidth = 1.5 / k; c.setLineDash([6 / k, 5 / k]);
+    c.beginPath(); c.arc(0, 0, ARENA, 0, 7); c.stroke();
+    c.restore();
+    if (rival) {
+      const dx = rival.x - me.x, dz = rival.z - me.z;
+      this.arrow(clamp(cx + (dx * cos - dz * sin) * k, 9, W - 9), clamp(cy + (dx * sin + dz * cos) * k, 9, H - 9), me.yaw - rival.yaw, '#ff5a36');
     }
     this.arrow(cx, cy, 0, '#fff');
   }

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Low Pass</title>
-<meta name="claude:search" content="Low Pass is a browser arcade flying game with a low-poly 3D fighter jet. The player races down a red-rock river canyon, passes glowing gates and bridges against a countdown, and flies under 30 metres to build a score multiplier. Points unlock four jets. It works with keyboard, mouse or touch and has synthesised engine sound. Two players can race each other live with missiles. Also described as a canyon run or jet flight game.">
+<meta name="claude:search" content="Low Pass is a browser arcade flying game with a low-poly 3D fighter jet. The player races down a red-rock river canyon, passes glowing gates and bridges against a countdown, and flies under 30 metres to build a score multiplier. Points unlock four jets. It works with keyboard, mouse or touch and has synthesised engine sound. Two players can race each other live with missiles, or dogfight over open country with a city, villages and farms. Also described as a canyon run or jet flight game.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@500;700;800&display=swap">
 </head>
@@ -25,9 +25,12 @@
   </div>
   <div id="say" role="status"><span id="saytext"></span> <b id="saypts"></b></div>
   <canvas id="map" role="img" aria-label="Map: you in white, your rival in orange"></canvas>
+  <div id="armour">Armour<i class="track"><i id="hp"></i></i></div>
+  <div id="sight"><i></i></div>
+  <div id="hurt"></div>
   <div id="mirror"><i id="tail" hidden></i></div>
   <p id="warn" hidden>Missile incoming</p>
-  <div id="rival" hidden><i></i><span id="rivaldist"></span></div>
+  <div id="rival" hidden><i></i><span id="rivaldist"></span><em class="track"><i id="rhp"></i></em></div>
   <div id="mark" hidden><i></i><span id="markdist"></span></div>
 </section>
 <div id="stick" hidden><i></i></div>
@@ -49,7 +52,7 @@
   </div>
   <div id="paints" role="group" aria-label="Paint"></div>
   <button id="fly" class="go" type="button">Fly</button>
-  <button id="friend" class="alt" type="button">Race a friend</button>
+  <button id="friend" class="alt" type="button">Play a friend</button>
   <p class="purse"><span>Points <b id="bank">0</b></span><span>Best <b id="best">0</b></span></p>
   <p class="opts"><button type="button" class="invert">Up climbs</button><button type="button" class="mute">Sound on</button></p>
   <p class="keys desk">Steer with the mouse, WASD or arrows. Space or click for afterburner, Shift to brake, P to pause.</p>
@@ -57,9 +60,11 @@
 </section>
 
 <section id="lobby" class="panel mid">
-  <h2 id="ltitle">Race a friend</h2>
+  <h2 id="ltitle">Play a friend</h2>
   <p id="ltally"></p>
   <dl><div><dt>You</dt><dd id="lyou">Connecting</dd></div><div><dt>Rival</dt><dd id="lrival">Not here yet</dd></div></dl>
+  <div id="modes" role="group" aria-label="Mode"><button id="mrace" type="button" aria-pressed="true">Race<small>Canyon, missiles</small></button><button id="mwar" type="button" aria-pressed="false">Dogfight<small>Open country, guns</small></button></div>
+  <p id="mwho"></p>
   <p id="codeline" hidden>Race code <b id="code"></b></p>
   <p id="lhelp"></p>
   <button id="invite" class="go" type="button" hidden>Send race link</button>

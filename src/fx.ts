@@ -55,6 +55,30 @@ export class Particles {
   }
 }
 
+/** Cannon rounds: bright streaks that fly straight and fade out. */
+export class Tracers {
+  private shots: { p: THREE.Vector3; v: THREE.Vector3; q: THREE.Quaternion; t: number }[] = [];
+  private mesh: THREE.InstancedMesh;
+  private m = new THREE.Matrix4();
+  private one = new THREE.Vector3(1, 1, 1);
+  constructor(scene: THREE.Scene) {
+    this.mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.28, 0.28, 16), new THREE.MeshBasicMaterial({ color: '#ffe36b', fog: false }), 60);
+    this.mesh.frustumCulled = false; this.mesh.count = 0;
+    scene.add(this.mesh);
+  }
+  fire(from: THREE.Vector3, dir: THREE.Vector3, speed: number) {
+    if (this.shots.length >= 60) this.shots.shift();
+    this.shots.push({ p: from.clone().addScaledVector(dir, 14), v: dir.clone().multiplyScalar(speed + 750), q: new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir), t: 0.9 });
+  }
+  update(dt: number) {
+    for (const s of this.shots) { s.t -= dt; s.p.addScaledVector(s.v, dt); }
+    this.shots = this.shots.filter((s) => s.t > 0);
+    this.shots.forEach((s, i) => this.mesh.setMatrixAt(i, this.m.compose(s.p, s.q, this.one)));
+    this.mesh.count = this.shots.length;
+    this.mesh.instanceMatrix.needsUpdate = true;
+  }
+}
+
 const LEN = 40;
 export class Trail {
   private pts: { p: THREE.Vector3; side: THREE.Vector3; a: number }[] = [];

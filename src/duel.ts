@@ -1,13 +1,20 @@
 // Two-player race: pairing, start, the rival's jet, and missiles.
 import * as THREE from 'three';
-import type { Particles } from './fx';
+import { Tracers, type Particles } from './fx';
 import { JetModel } from './jets';
 import { connect, type Link, type Other, type PlayerState } from './link';
 
 export const RACE = { gates: 16, countdown: 3, flight: 2.2, dodgeBelow: 15, maxAmmo: 2, gatesPerMissile: 3 };
 
+export const FIGHT = {
+  kills: 3, limit: 240, countdown: 3, start: 1900,
+  reach: 850, cone: 0.9925, perSecond: 30, // cannon: metres, cosine of the aiming cone, damage
+  missile: 55, flight: 3.2, dodgeBelow: 30, maxAmmo: 2, reload: 12,
+};
+
 export interface Hooks {
-  start(seed: number, host: boolean): void;
+  start(seed: number, host: boolean, mode: number): void;
+  damaged(points: number): void;
   incoming(): void;
   struck(): void;
   dodged(): void;
@@ -37,12 +44,18 @@ export class Duel {
   private look = '';
   private counts = { shot: 0, hit: 0, dodge: 0 };
   private missiles: Missile[] = [];
+  private tracers: Tracers;
+  private gunWait = [0, 0];
+  private reload = 0;
+  playing = 0; // mode of the match under way
+  onTarget = false;
   private wasUp = true;
 
   constructor(private scene: THREE.Scene, private sparks: Particles, private hooks: Hooks, look: [number, number]) {
-    this.state = { n: 0, j: Date.now(), ready: false, go: null, racing: false, p: [0, 0, 0, 0, 0, 0, 0, 0], up: true, shot: 0, hit: 0, dodge: 0, fin: 0, look };
+    this.state = { n: 0, j: Date.now(), ready: false, mode: 0, go: null, gun: false, dmg: 0, hp: 100, dead: 0, racing: false, p: [0, 0, 0, 0, 0, 0, 0, 0], up: true, shot: 0, hit: 0, dodge: 0, fin: 0, look };
     this.model.visible = false;
     scene.add(this.model);
+    this.tracers = new Tracers(scene);
   }
 
   async open() { this.link = await connect(); this.push(); }
@@ -50,6 +63,32 @@ export class Duel {
   ready() { this.state.ready = true; this.push(); }
 
   private push() { this.state.n++; this.link?.send({ ...this.state }); }
+
+  get fight() { return this.state.racing && this.playing === 1; }
+  /** What the lobby shows: the host chooses. */
+  get choice() { return this.rival && !this.host ? this.rival.s.mode : this.state.mode; }
+  choose(mode: number) { this.state.mode = mode; this.push(); }
+  private get rules() { return this.playing ? FIGHT : RACE; }
+
+  /** The cannon fires by itself while the rival is inside the sight. */
+  cannon(dt: number, pos: THREE.Vector3, fwd: THREE.Vector3, speed: number, able: boolean): boolean {
+    this.onTarget = false;
+    if (able && this.flying && this.clock > 0) {
+      this.aim.subVectors(this.model.position, pos);
+      const d = this.aim.length();
+      // Close in, a jet fills more of the sight, so the cone opens up.
+      const cone = Math.min(FIGHT.cone, Math.cos(Math.atan(16 / Math.max(d, 20))));
+      if (d < FIGHT.reach && this.aim.dot(fwd) / d > cone) {
+        this.onTarget = true;
+        this.state.dmg = Math.round((this.state.dmg + FIGHT.perSecond * dt * (d < 400 ? 1 : 0.6)) * 100) / 100;
+        if (Math.random() < dt * 14) this.sparks.emit(this.model.position, still, 12, FIRE, 2.2, 0.3, 2);
+        this.aim.normalize();
+        if ((this.gunWait[0] -= dt) <= 0) { this.gunWait[0] = 0.075; this.tracers.fire(pos, this.aim, speed); this.state.gun = true; return true; }
+      }
+    }
+    if (!this.onTarget) this.state.gun = false;
+    return false;
+  }
 
   /** Distance along the course, for the 1st / 2nd readout. */
   get rivalAt() { return -this.model.position.z; }
@@ -62,7 +101,7 @@ export class Duel {
     return d > 40 && d < 1100 && this.aim.dot(fwd) / d > 0.9;
   }
   fire(pos: THREE.Vector3) {
-    this.ammo--; this.state.shot++; this.push();
+    this.ammo--; this.reload = 0; this.state.shot++; this.push();
     this.launch(pos, () => this.model.position, true);
   }
 
@@ -72,24 +111,26 @@ export class Duel {
     this.missiles.push({ mesh, from: from.clone(), t: 0, target, mine });
   }
   private clear() {
+    this.tracers.update(9);
     for (const m of this.missiles) { this.scene.remove(m.mesh); m.mesh.geometry.dispose(); }
     this.missiles = [];
   }
 
-  private begin(go: [number, number]) {
-    this.lastGo = go[0];
+  private begin(go: [number, number, number]) {
+    this.lastGo = go[0]; this.playing = go[2];
     const r = this.rival!.s;
-    Object.assign(this.state, { ready: false, racing: true, up: true, fin: 0, shot: 0, hit: 0, dodge: 0 });
+    Object.assign(this.state, { ready: false, racing: true, up: true, fin: 0, shot: 0, hit: 0, dodge: 0, gun: false, dmg: 0, hp: 100, dead: 0 });
+    this.hurt = 0;
     // The rival may still be showing last race's numbers, so count from there.
     this.counts = { shot: r.racing ? r.shot : 0, hit: 0, dodge: 0 };
     this.model.position.set(0, 0, 1000);
-    this.clock = -RACE.countdown; this.ammo = 1; this.seenN = -1; this.wasUp = true;
+    this.clock = -RACE.countdown; this.ammo = this.playing ? FIGHT.maxAmmo : 1; this.reload = 0; this.seenN = -1; this.wasUp = true;
     this.clear();
-    this.hooks.start(go[1], this.host);
+    this.hooks.start(go[1], this.host, go[2]);
     this.push();
   }
   end() {
-    Object.assign(this.state, { racing: false, go: null, ready: false });
+    Object.assign(this.state, { racing: false, go: null, ready: false, gun: false });
     this.model.visible = false; this.clear(); this.push();
   }
 
@@ -121,14 +162,21 @@ export class Duel {
     this.rival = this.crowded ? null : sorted[0] ?? null;
     if (!this.rival || !this.state.ready) return;
     if (this.host && this.rival.s.ready) {
-      this.state.go = [Math.floor(Math.random() * 1e9) + 1, 1 + Math.floor(Math.random() * 1e6)];
+      this.state.go = [Math.floor(Math.random() * 1e9) + 1, 1 + Math.floor(Math.random() * 1e6), this.state.mode];
       this.begin(this.state.go);
     } else if (!this.host && this.rival.s.go && this.rival.s.go[0] !== this.lastGo) this.begin(this.rival.s.go);
   }
 
+  private hurt = 0; // rival's damage counter already taken
   private follow(dt: number, pos: THREE.Vector3, agl: number) {
     const { s, at } = this.rival!, m = this.model;
+    this.tracers.update(dt);
     if (!s.racing) { m.visible = false; return; } // still loading the course
+    if (this.playing) {
+      if (this.ammo < FIGHT.maxAmmo && (this.reload += dt) > FIGHT.reload) { this.ammo++; this.reload = 0; }
+      if (s.dmg > this.hurt) { const d = s.dmg - this.hurt; this.hurt = s.dmg; this.hooks.damaged(d); }
+      if (s.gun && s.up && (this.gunWait[1] -= dt) <= 0) { this.gunWait[1] = 0.075; this.tracers.fire(m.position, this.aim.subVectors(pos, m.position).normalize(), s.p[6]); }
+    }
     const look = s.look.join();
     if (look !== this.look) { this.look = look; m.fit(s.look[0], s.look[1] === this.state.look[1] ? (s.look[1] + 1) % 4 : s.look[1]); }
     const [x, y, z, yaw, pitch, roll, v, heat] = s.p;
@@ -152,7 +200,7 @@ export class Duel {
     if (s.dodge > this.counts.dodge) { this.counts.dodge = s.dodge; this.hooks.landed(false); }
 
     for (const q of this.missiles) {
-      q.t += dt / RACE.flight;
+      q.t += dt / this.rules.flight;
       const to = q.target(), u = Math.min(1, q.t);
       q.mesh.position.lerpVectors(q.from, to, u * u * (2 - u));
       q.mesh.lookAt(this.aim.copy(to).sub(q.mesh.position).multiplyScalar(-1).add(q.mesh.position));
@@ -162,7 +210,7 @@ export class Duel {
       this.scene.remove(q.mesh); q.mesh.geometry.dispose();
       // The target's own device decides, so nobody is hit by lag.
       if (!q.mine && this.state.up) {
-        if (agl < RACE.dodgeBelow) { this.state.dodge++; this.hooks.dodged(); } else { this.state.hit++; this.blast(pos, 20); this.hooks.struck(); }
+        if (agl < this.rules.dodgeBelow) { this.state.dodge++; this.hooks.dodged(); } else { this.state.hit++; this.blast(pos, 20); this.hooks.struck(); }
         this.push();
       }
     }
